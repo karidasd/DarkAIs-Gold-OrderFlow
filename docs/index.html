@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DarkAIs-Gold-OrderFlow — XAUUSD 6-Panel Order-Flow &amp; GEX Terminal (€0/mo)</title>
+  <meta name="description" content="Open-source €0/month 6-panel XAUUSD Order-Flow &amp; Options GEX Terminal: Live PAXGUSDT Heatmap, Footprint, Cumulative Delta, Big Trades, COMEX GC=F Volume Profile &amp; GLD Options GEX mapped to Gold." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-wrap">
+      <div class="brand-badge">XAUUSD</div>
+      <div>
+        <h1>DarkAIs-Gold-OrderFlow</h1>
+        <p class="subtitle" data-en="6-Panel Institutional Order-Flow &amp; Options GEX Terminal • €0/mo Open-Source" data-el="6-Panel Θεσμικό Terminal Order-Flow &amp; Options GEX για Χρυσό • €0/μήνα"></p>
+      </div>
+    </div>
+
+    <div class="top-controls">
+      <span id="ws-status" class="pill pill-warn">CONNECTING...</span>
+      <label class="select-wrap">
+        <span data-en="Whale" data-el="Whale">Whale</span>
+        <select id="whale-threshold">
+          <option value="2000">$2K+</option>
+          <option value="5000" selected>$5K+</option>
+          <option value="10000">$10K+</option>
+          <option value="25000">$25K+</option>
+        </select>
+      </label>
+      <button id="lang-btn" class="btn btn-ghost">ΕΛ / EN</button>
+      <button id="share-btn" class="btn btn-ghost">Share</button>
+      <a href="https://github.com/karidasd/DarkAIs-Gold-OrderFlow" target="_blank" class="btn btn-primary">GitHub Code</a>
+    </div>
+  </header>
+
+  <section class="kpi-strip">
+    <div class="kpi-card">
+      <span class="kpi-label" data-en="COMEX GOLD (GC=F)" data-el="ΧΡΥΣΟΣ COMEX (GC=F)">COMEX GOLD (GC=F)</span>
+      <strong id="kpi-xau" class="kpi-val text-gold">--</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label" data-en="LIVE PROXY (PAXGUSDT)" data-el="LIVE PROXY (PAXGUSDT)">LIVE PROXY (PAXGUSDT)</span>
+      <strong id="kpi-paxg" class="kpi-val text-cyan">--</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label" data-en="CALL WALL (GEX+)" data-el="CALL WALL (GEX+)">CALL WALL (GEX+)</span>
+      <strong id="kpi-call" class="kpi-val text-emerald">--</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label" data-en="ZERO GAMMA (HVL)" data-el="ZERO GAMMA (HVL)">ZERO GAMMA (HVL)</span>
+      <strong id="kpi-hvl" class="kpi-val text-gold">--</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label" data-en="PUT SUPPORT (GEX-)" data-el="PUT SUPPORT (GEX-)">PUT SUPPORT (GEX-)</span>
+      <strong id="kpi-put" class="kpi-val text-rose">--</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label" data-en="VOL PROFILE POC" data-el="VOL PROFILE POC">VOL PROFILE POC</span>
+      <strong id="kpi-poc" class="kpi-val text-indigo">--</strong>
+    </div>
+  </section>
+
+  <section class="transparency-bar">
+    <span class="info-icon">ℹ️</span>
+    <p data-en="Transparency (€0/mo Architecture): Spot XAUUSD is OTC (no central L2 book). Live Heat Map, Footprint, Delta &amp; Big Trades stream 1:1 physical-gold PAXGUSDT (Binance 100ms WebSocket). Net GEX is computed via Black-Scholes on GLD Options (yfinance) mapped to XAUUSD; Volume Profile uses COMEX GC=F 5m futures. Educational &amp; research only — not financial advice." data-el="Διαφάνεια (€0/μήνα): Το Spot XAUUSD είναι OTC (χωρίς κεντρικό Order Book). Τα Heat Map, Footprint, Delta &amp; Big Trades διαβάζουν live το 1:1 χρυσό PAXGUSDT (Binance 100ms WebSocket). Το Net GEX υπολογίζεται από GLD Options (yfinance) σε τιμές XAUUSD και το Volume Profile από COMEX GC=F 5m. Εκπαιδευτικό εργαλείο — όχι επενδυτική συμβουλή."></p>
+  </section>
+
+  <main class="terminal-grid">
+    <!-- 1. HEAT MAP -->
+    <article class="panel">
+      <header class="panel-head">
+        <div>
+          <span class="panel-tag tag-cyan">1. HEAT MAP</span>
+          <h2 data-en="Order Book L2 Depth (100ms)" data-el="Βάθος Order Book L2 (100ms)">Order Book L2 Depth (100ms)</h2>
+        </div>
+        <span id="meta-heatmap" class="panel-meta">PAXGUSDT Proxy</span>
+      </header>
+      <div class="canvas-wrap"><canvas id="cv-heatmap"></canvas></div>
+    </article>
+
+    <!-- 2. VOL PROFILE -->
+    <article class="panel">
+      <header class="panel-head">
+        <div>
+          <span class="panel-tag tag-indigo">2. VOL PROFILE</span>
+          <h2 data-en="Volume at Price (POC / VAH / VAL)" data-el="Όγκος ανά Τιμή (POC / VAH / VAL)">Volume at Price (POC / VAH / VAL)</h2>
+        </div>
+        <span id="meta-vp" class="panel-meta">COMEX GC=F 5m</span>
+      </header>
+      <div class="canvas-wrap"><canvas id="cv-vp"></canvas></div>
+    </article>
+
+    <!-- 3. DELTA -->
+    <article class="panel">
+      <header class="panel-head">
+        <div>
+          <span class="panel-tag tag-emerald">3. DELTA</span>
+          <h2 data-en="Cumulative Volume Delta (CVD)" data-el="Αθροιστικό Delta Όγκου (CVD)">Cumulative Volume Delta (CVD)</h2>
+        </div>
+        <span id="meta-delta" class="panel-meta">Buy vs Sell Flow</span>
+      </header>
+      <div class="canvas-wrap"><canvas id="cv-delta"></canvas></div>
+    </article>
+
+    <!-- 4. NET GAMMA EXP (GEX) -->
+    <article class="panel">
+      <header class="panel-head">
+        <div>
+          <span class="panel-tag tag-gold">4. NET GAMMA EXP</span>
+          <h2 data-en="Options GEX Mapped to XAUUSD" data-el="Options GEX σε Τιμές XAUUSD">Options GEX Mapped to XAUUSD</h2>
+        </div>
+        <span id="meta-gex" class="panel-meta">GLD Chain ($M / 1%)</span>
+      </header>
+      <div class="canvas-wrap"><canvas id="cv-gex"></canvas></div>
+    </article>
+
+    <!-- 5. BIG TRADES -->
+    <article class="panel">
+      <header class="panel-head">
+        <div>
+          <span class="panel-tag tag-rose">5. BIG TRADES</span>
+          <h2 data-en="Whale Bubbles &amp; Live Tape" data-el="Μεγάλες Εντολές &amp; Live Tape">Whale Bubbles &amp; Live Tape</h2>
+        </div>
+        <span id="meta-big" class="panel-meta">aggTrades Stream</span>
+      </header>
+      <div class="big-trades-split">
+        <div class="canvas-wrap"><canvas id="cv-big"></canvas></div>
+        <div id="whale-tape" class="whale-tape"></div>
+      </div>
+    </article>
+
+    <!-- 6. FOOTPRINT -->
+    <article class="panel">
+      <header class="panel-head">
+        <div>
+          <span class="panel-tag tag-purple">6. FOOTPRINT</span>
+          <h2 data-en="Bid × Ask Imbalance Ladder" data-el="Bid × Ask Imbalance Κλίμακα">Bid × Ask Imbalance Ladder</h2>
+        </div>
+        <span id="meta-fp" class="panel-meta">Tick Cluster View</span>
+      </header>
+      <div class="canvas-wrap"><canvas id="cv-footprint"></canvas></div>
+    </article>
+  </main>
+
+  <footer class="footer">
+    <span>Built by <strong>DarkAIs Labs</strong> • <span id="updated-at">Updated: --</span></span>
+    <div class="footer-links">
+      <a href="https://www.youtube.com/@DarkAIsLabs" target="_blank">YouTube</a>
+      <a href="https://x.com/darkaislabs" target="_blank">X (@darkaislabs)</a>
+      <a href="https://www.instagram.com/darkaislabs/" target="_blank">Instagram</a>
+      <a href="https://karidasd.github.io/" target="_blank">Portfolio</a>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
