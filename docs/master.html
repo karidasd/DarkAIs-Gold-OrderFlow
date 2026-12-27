@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Master Execution Chart — DarkAIs-Gold-OrderFlow (XAUUSD)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+    .master-controls {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding: 8px 20px; background: rgba(13, 20, 36, 0.9); border-bottom: 1px solid var(--border);
+      font-size: 0.78rem;
+    }
+    .chk-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 9px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); cursor: pointer; user-select: none;
+      font-family: 'JetBrains Mono', monospace; font-size: 0.72rem;
+    }
+    .chk-pill input { accent-color: var(--cyan); cursor: pointer; }
+    .master-stage { flex: 1; position: relative; min-height: 360px; width: 100%; background: var(--bg); }
+    .master-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .hud-readout {
+      margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-wrap">
+      <div class="brand-badge">XAUUSD</div>
+      <div>
+        <h1>Master Execution Chart</h1>
+        <p class="subtitle" data-en="Unified Candlesticks + GEX + Volume Profile + Live Heat Walls + Whale Bubbles + CVD" data-el="Ενιαίο Chart: Κεριά + GEX + Volume Profile + Live Heat Walls + Whale Bubbles + CVD">Unified Candlesticks + GEX + Volume Profile + Live Heat Walls + Whale Bubbles + CVD</p>
+      </div>
+    </div>
+    <div class="top-controls">
+      <span id="ws-status" class="pill pill-warn">CONNECTING...</span>
+      <button id="pause-btn" class="btn btn-ghost">Pause</button>
+      <label class="select-wrap">
+        <span>Whale</span>
+        <select id="whale-threshold">
+          <option value="2000">$2K+</option>
+          <option value="5000" selected>$5K+</option>
+          <option value="10000">$10K+</option>
+          <option value="25000">$25K+</option>
+        </select>
+      </label>
+      <button id="lang-btn" class="btn btn-ghost">ΕΛ / EN</button>
+      <a href="index.html" class="btn btn-primary">6-Panel View</a>
+    </div>
+  </header>
+
+  <div class="master-controls">
+    <label class="chk-pill"><input type="checkbox" id="tog-gex" checked /> GEX (Call/HVL/Put)</label>
+    <label class="chk-pill"><input type="checkbox" id="tog-vp" checked /> Vol Profile &amp; POC</label>
+    <label class="chk-pill"><input type="checkbox" id="tog-heat" checked /> Live L2 Heat Walls</label>
+    <label class="chk-pill"><input type="checkbox" id="tog-whales" checked /> Whale Bubbles</label>
+    <label class="chk-pill"><input type="checkbox" id="tog-cvd" checked /> CVD Sub-Pane</label>
+    <span id="hud-readout" class="hud-readout">Hover chart for OHLC &amp; Delta</span>
+  </div>
+
+  <main class="master-stage">
+    <canvas id="cv-master"></canvas>
+  </main>
+
+  <script src="master.js"></script>
+</body>
+</html>
