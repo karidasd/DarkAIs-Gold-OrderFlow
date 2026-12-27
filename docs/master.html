@@ -47,6 +47,11 @@
     .pb-badge { display: inline-block; font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; font-weight: 800; padding: 3px 8px; border-radius: 6px; margin-bottom: 6px; }
     .pb-neg { background: rgba(244, 63, 94, 0.16); color: var(--rose); border: 1px solid rgba(244, 63, 94, 0.45); }
     .pb-pos { background: rgba(16, 185, 129, 0.16); color: var(--emerald); border: 1px solid rgba(16, 185, 129, 0.45); }
+    .prob-wrap { margin: 8px 0 6px; }
+    .prob-labels { display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 800; margin-bottom: 4px; }
+    .prob-bar { height: 8px; border-radius: 999px; overflow: hidden; display: flex; background: var(--bg); border: 1px solid var(--border); }
+    .prob-up { background: var(--emerald); transition: width 0.25s ease; }
+    .prob-down { background: var(--rose); transition: width 0.25s ease; }
     .pb-disc { font-size: 0.68rem; color: var(--muted); margin-top: auto; padding-top: 6px; border-top: 1px solid var(--border); }
     @media (max-width: 900px) { .master-stage { flex-direction: column; } .playbook-drawer { width: 100%; max-width: 100%; max-height: 220px; border-left: none; border-top: 1px solid var(--border); } }
     .hud-readout {

@@ -91,7 +91,7 @@ function renderPlaybook(vpocPrice) {
   const buyWhales = whales.filter((t) => t.side === "buy").length;
   const sellWhales = whales.filter((t) => t.side === "sell").length;
 
-  // 5-Factor Deterministic Confluence Score (-5 to +5)
+  // 5-Factor Deterministic Confluence Score (-5 to +5) & Realistic Order-Flow UP/DOWN Bias (28%-72%)
   let score = 0;
   score += spot >= vwap ? 1 : -1;
   score += spot >= vpocPrice ? 1 : -1;
@@ -105,6 +105,21 @@ function renderPlaybook(vpocPrice) {
   const nearCall = gex ? Math.abs(spot - gex.call) <= Math.max(8, atr * 2.5) : false;
   const absorption = priceChg >= -atr * 0.4 && cvdDelta < 0;
   const distribution = priceChg <= atr * 0.4 && cvdDelta > 0;
+
+  let rawBias = 0;
+  rawBias += spot >= vwap ? 1.0 : -1.0;
+  rawBias += spot >= vpocPrice ? 1.0 : -1.0;
+  rawBias += cvdDelta > 0 ? 1.2 : cvdDelta < 0 ? -1.2 : 0;
+  rawBias += (bidPct - 50) / 25;
+  rawBias += buyWhales > sellWhales ? 1.0 : sellWhales > buyWhales ? -1.0 : 0;
+  if (belowPut) rawBias -= 1.0;
+  else if (nearPut) rawBias += 0.8;
+  else if (nearCall) rawBias -= 0.8;
+  if (absorption) rawBias += 0.6;
+  if (distribution) rawBias -= 0.6;
+
+  const pUp = Math.max(28, Math.min(72, Math.round(100 / (1 + Math.exp(-0.22 * rawBias)))));
+  const pDown = 100 - pUp;
 
   const isEl = state.lang === "el";
   const tfUp = state.tf.toUpperCase();
@@ -173,10 +188,25 @@ function renderPlaybook(vpocPrice) {
     ? `ATR(${tfUp}): <strong>$${atr.toFixed(2)}</strong> • 1R Stop: <strong>$${stopDist.toFixed(2)}</strong><br/>• <strong>Long Trigger:</strong> Πάνω από VWAP/VPOC + θετικό CVD (SL $${longStop} → TP $${longTgt})<br/>• <strong>Short Trigger:</strong> Κάτω από VWAP + αρνητικό CVD (SL $${shortStop} → TP $${shortTgt})`
     : `ATR(${tfUp}): <strong>$${atr.toFixed(2)}</strong> • 1R Stop: <strong>$${stopDist.toFixed(2)}</strong><br/>• <strong>Long Trigger:</strong> Above VWAP/VPOC + rising CVD (SL $${longStop} → TP $${longTgt})<br/>• <strong>Short Trigger:</strong> Below VWAP + falling CVD (SL $${shortStop} → TP $${shortTgt})`;
 
+  const probHtml = `
+    <div class="prob-wrap">
+      <div class="prob-labels">
+        <span style="color:var(--emerald);">▲ UP ${pUp}%</span>
+        <span style="color:var(--muted);font-size:0.64rem;">${isEl ? "Flow Bias (Όχι εγγύηση)" : "Flow Bias (Not certainty)"}</span>
+        <span style="color:var(--rose);">DOWN ${pDown}% ▼</span>
+      </div>
+      <div class="prob-bar">
+        <div class="prob-up" style="width:${pUp}%;"></div>
+        <div class="prob-down" style="width:${pDown}%;"></div>
+      </div>
+    </div>
+  `;
+
   el.innerHTML = `
     <div class="pb-card">
       <div class="pb-title" style="color:var(--cyan);">${isEl ? `LIVE ΑΝΑΛΥΣΗ (${tfUp})` : `LIVE STRUCTURE (${tfUp})`}</div>
       ${regimeBadge}
+      ${probHtml}
       <div class="pb-title" style="color:${confColor}; margin-top:2px;">${confLabel}</div>
       <div>${locText}</div>
     </div>
