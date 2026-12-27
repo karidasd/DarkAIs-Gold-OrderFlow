@@ -384,12 +384,22 @@ function drawMaster() {
     ctx.fillText(`$${state.livePrice.toFixed(1)}`, padL + plotW + 6, ly + 4);
   }
 
-  // Layer: Whale Bubbles
-  if (state.layers.whales && state.trades.length && state.panOffset === 0) {
-    const whales = state.trades.filter((t) => t.usd >= state.whaleUsd).slice(-25);
-    whales.forEach((tr, idx) => {
+  // Layer: Whale Bubbles (aligned to actual candle timestamp so zoom & pan move them accurately)
+  if (state.layers.whales && state.trades.length) {
+    const firstT = bars[0].t;
+    const barMs = bars.length > 1 ? Math.max(60000, bars[1].t - bars[0].t) : 300000;
+    const lastEnd = bars[bars.length - 1].t + barMs;
+    const whales = state.trades.filter((t) => t.usd >= state.whaleUsd && t.t >= firstT && t.t <= lastEnd).slice(-40);
+    whales.forEach((tr) => {
       if (tr.p < minP || tr.p > maxP) return;
-      const wx = padL + plotW - 140 + (idx / Math.max(1, whales.length - 1)) * 120;
+      let barIdx = bars.length - 1;
+      for (let i = bars.length - 1; i >= 0; i--) {
+        if (tr.t >= bars[i].t) {
+          barIdx = i;
+          break;
+        }
+      }
+      const wx = padL + barIdx * stepX + stepX / 2;
       const wy = yOf(tr.p);
       const rad = Math.min(16, 5 + Math.sqrt(tr.usd / 1500));
       ctx.beginPath();
