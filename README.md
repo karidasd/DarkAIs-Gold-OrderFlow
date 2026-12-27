@@ -1,5 +1,7 @@
 <div align="center">
 
+![DarkAIs-Gold-OrderFlow — Institutional Gold Order-Flow & GEX Terminal](docs/gold-orderflow-hero.jpg)
+
 # 🥇 DarkAIs-Gold-OrderFlow
 
 ### **6-Panel XAUUSD Order-Flow, Options GEX & Unified Master Execution Chart (€0/month Open-Source)**
