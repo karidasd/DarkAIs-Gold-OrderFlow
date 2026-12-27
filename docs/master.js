@@ -314,7 +314,8 @@ function drawMaster() {
         ctx.setLineDash([]);
         ctx.fillStyle = lvl.color;
         ctx.font = "bold 10px JetBrains Mono";
-        ctx.fillText(`${lvl.label} $${lvl.price.toFixed(1)}`, padL + 115 + idx * 145, ly - 5);
+        const lx = plotW < 520 ? padL + 8 : Math.min(padL + plotW - 140, padL + 115 + idx * 145);
+        ctx.fillText(`${lvl.label} $${lvl.price.toFixed(1)}`, lx, ly - 5);
       } else {
         const isAbove = lvl.price > maxP;
         const py = isAbove ? padT + 14 + idx * 15 : padT + mainH - 12 - idx * 15;

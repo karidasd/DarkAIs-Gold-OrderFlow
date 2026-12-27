@@ -102,7 +102,7 @@ def compute_gld_gex(xau_spot: float) -> dict[str, Any]:
         "xau_per_gld_ratio": round(ratio, 4),
         "expirations_used": expirations,
         "call_wall_xau": call_wall["xau_price"],
-        "put_wall_xau": put_wall["gex_price"] if "gex_price" in put_wall else put_wall["xau_price"],
+        "put_wall_xau": put_wall["xau_price"],
         "hvl_xau": hvl_xau,
         "net_gex_total_m": round(sum(p["net_gex_m"] for p in profile), 2),
         "profile": profile,

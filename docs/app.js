@@ -369,6 +369,8 @@ function renderAll() {
 }
 
 function addTrade(tr) {
+  const last = state.trades[state.trades.length - 1];
+  if (last && last.t === tr.t && last.p === tr.p && last.q === tr.q) return;
   state.trades.push(tr);
   if (state.trades.length > 250) state.trades.shift();
   state.livePrice = tr.p;
