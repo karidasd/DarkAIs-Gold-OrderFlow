@@ -1,14 +1,22 @@
-/* DarkAIs-Gold-OrderFlow — Master Execution Chart (Unified Multi-Layer View) */
+/* DarkAIs-Gold-OrderFlow — Master Execution Chart (Live MTF + Zoom/Pan + GEX + CVD) */
 
 const state = {
   lang: "en",
+  tf: "5m",
   paused: false,
   whaleUsd: 5000,
   snapshot: null,
+  bars: [],            // Live PAXGUSDT bars or fallback GC=F bars
   livePrice: null,
   latestDepth: { bids: [], asks: [] },
   trades: [],
-  mouse: null, // { x, y }
+  visibleCount: 80,
+  panOffset: 0,        // 0 = pinned to latest bar
+  dragging: false,
+  dragStartX: 0,
+  dragStartPan: 0,
+  mouse: null,
+  ws: null,
   layers: { gex: true, vp: true, heat: true, whales: true, cvd: true },
 };
 
@@ -18,6 +26,26 @@ function setLang(lang) {
     const val = el.getAttribute(`data-${lang}`);
     if (val) el.textContent = val;
   });
+}
+
+function fmtTime(ms) {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function getMappedGexLevels() {
+  const gex = state.snapshot?.gex;
+  if (!gex) return null;
+  const gldSpot = gex.gld_spot || 1;
+  // Align GLD levels cleanly to live PAXG/Spot price when available
+  const ratio = state.livePrice && gldSpot > 0 ? state.livePrice / gldSpot : gex.xau_per_gld_ratio;
+  const origRatio = gex.xau_per_gld_ratio || ratio;
+  const scale = ratio / origRatio;
+  return {
+    call: gex.call_wall_xau * scale,
+    hvl: gex.hvl_xau * scale,
+    put: gex.put_wall_xau * scale,
+  };
 }
 
 function drawMaster() {
@@ -34,25 +62,32 @@ function drawMaster() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  const data = state.snapshot;
-  if (!data || !data.bars?.length) return;
+  if (!state.bars.length) return;
 
-  const bars = data.bars.slice(-90);
+  const total = state.bars.length;
+  const count = Math.min(total, Math.max(20, state.visibleCount));
+  const maxPan = Math.max(0, total - count);
+  state.panOffset = Math.max(0, Math.min(maxPan, state.panOffset));
+
+  const endIdx = total - state.panOffset;
+  const startIdx = Math.max(0, endIdx - count);
+  const bars = state.bars.slice(startIdx, endIdx);
+
   const padL = 16;
   const padR = 88;
   const padT = 22;
-  const cvdH = state.layers.cvd ? Math.floor(h * 0.22) : 0;
-  const mainH = h - padT - cvdH - 24;
+  const padB = 22;
+  const cvdH = state.layers.cvd ? Math.floor((h - padB) * 0.22) : 0;
+  const mainH = h - padT - padB - cvdH - (cvdH ? 14 : 0);
   const plotW = w - padL - padR;
 
-  // Compute price range from candles (+ live price)
   let minP = Math.min(...bars.map((b) => b.l));
   let maxP = Math.max(...bars.map((b) => b.h));
-  if (state.livePrice) {
+  if (state.livePrice && state.panOffset === 0) {
     minP = Math.min(minP, state.livePrice);
     maxP = Math.max(maxP, state.livePrice);
   }
-  const margin = Math.max((maxP - minP) * 0.1, 2.0);
+  const margin = Math.max((maxP - minP) * 0.1, 1.5);
   minP -= margin;
   maxP += margin;
   const spanP = Math.max(maxP - minP, 1.0);
@@ -73,46 +108,54 @@ function drawMaster() {
     ctx.fillText(p.toFixed(1), padL + plotW + 8, y + 4);
   }
 
-  // Layer: Volume Profile + Value Area + POC
-  if (state.layers.vp && data.volume_profile?.bins?.length) {
-    const vp = data.volume_profile;
-    const yVah = yOf(Math.min(maxP, Math.max(minP, vp.vah)));
-    const yVal = yOf(Math.min(maxP, Math.max(minP, vp.val)));
-    ctx.fillStyle = "rgba(129, 140, 248, 0.08)";
-    ctx.fillRect(padL, Math.min(yVah, yVal), plotW, Math.abs(yVal - yVah));
-
-    const maxV = Math.max(...vp.bins.map((b) => b.total_v), 1);
+  // Layer: Volume Profile (computed dynamically over visible bars)
+  if (state.layers.vp) {
+    const nBins = 28;
+    const bStep = spanP / nBins;
+    const bins = Array.from({ length: nBins }, (_, i) => ({
+      price: minP + (i + 0.5) * bStep,
+      buy: 0,
+      sell: 0,
+      tot: 0,
+    }));
+    bars.forEach((b) => {
+      const idx = Math.max(0, Math.min(nBins - 1, Math.floor((b.c - minP) / bStep)));
+      bins[idx].buy += b.buy_v || b.v * 0.5;
+      bins[idx].sell += b.sell_v || b.v * 0.5;
+      bins[idx].tot += b.v || 1;
+    });
+    const maxV = Math.max(...bins.map((x) => x.tot), 1);
+    const pocBin = bins.reduce((a, b) => (b.tot > a.tot ? b : a), bins[0]);
     const vpMaxW = Math.min(130, plotW * 0.16);
-    const rowH = Math.max(3, mainH / vp.bins.length);
-    vp.bins.forEach((b) => {
-      if (b.price < minP || b.price > maxP) return;
+    const rowH = Math.max(3, mainH / nBins);
+
+    bins.forEach((b) => {
       const by = yOf(b.price) - rowH / 2;
-      const bw = (b.total_v / maxV) * vpMaxW;
-      ctx.fillStyle = "rgba(129, 140, 248, 0.25)";
+      const bw = (b.tot / maxV) * vpMaxW;
+      ctx.fillStyle = b === pocBin ? "rgba(251, 191, 36, 0.35)" : "rgba(129, 140, 248, 0.24)";
       ctx.fillRect(padL + plotW - bw, by, bw, Math.max(2, rowH - 1));
     });
 
-    if (vp.poc >= minP && vp.poc <= maxP) {
-      const yPoc = yOf(vp.poc);
-      ctx.strokeStyle = "#818cf8";
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(padL, yPoc);
-      ctx.lineTo(padL + plotW, yPoc);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = "#818cf8";
-      ctx.fillText(`POC $${vp.poc.toFixed(1)}`, padL + 8, yPoc - 5);
-    }
+    const yPoc = yOf(pocBin.price);
+    ctx.strokeStyle = "#818cf8";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(padL, yPoc);
+    ctx.lineTo(padL + plotW, yPoc);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#818cf8";
+    ctx.fillText(`VPOC $${pocBin.price.toFixed(1)}`, padL + 8, yPoc - 5);
   }
 
-  // Layer: GEX Levels (Call Wall, HVL, Put Support)
-  if (state.layers.gex && data.gex) {
+  // Layer: GEX Levels (mapped to current PAXG/Spot basis)
+  const mappedGex = getMappedGexLevels();
+  if (state.layers.gex && mappedGex) {
     const gexLevels = [
-      { label: "CALL WALL", price: data.gex.call_wall_xau, color: "#10b981" },
-      { label: "HVL (0-GEX)", price: data.gex.hvl_xau, color: "#fbbf24" },
-      { label: "PUT SUPPORT", price: data.gex.put_wall_xau, color: "#f43f5e" },
+      { label: "CALL WALL", price: mappedGex.call, color: "#10b981" },
+      { label: "HVL (0-GEX)", price: mappedGex.hvl, color: "#fbbf24" },
+      { label: "PUT SUPPORT", price: mappedGex.put, color: "#f43f5e" },
     ];
     gexLevels.forEach((lvl, idx) => {
       if (lvl.price >= minP && lvl.price <= maxP) {
@@ -127,11 +170,10 @@ function drawMaster() {
         ctx.setLineDash([]);
         ctx.fillStyle = lvl.color;
         ctx.font = "bold 10px JetBrains Mono";
-        ctx.fillText(`${lvl.label} $${lvl.price.toFixed(1)}`, padL + 120 + idx * 150, ly - 5);
+        ctx.fillText(`${lvl.label} $${lvl.price.toFixed(1)}`, padL + 115 + idx * 145, ly - 5);
       } else {
-        // Off-scale indicator pill at top/bottom edge
         const isAbove = lvl.price > maxP;
-        const py = isAbove ? padT + 14 + idx * 16 : padT + mainH - 12 - idx * 16;
+        const py = isAbove ? padT + 14 + idx * 15 : padT + mainH - 12 - idx * 15;
         ctx.fillStyle = lvl.color;
         ctx.font = "bold 10px JetBrains Mono";
         ctx.fillText(`${isAbove ? "▲" : "▼"} ${lvl.label}: $${lvl.price.toFixed(1)}`, padL + 8, py);
@@ -139,7 +181,7 @@ function drawMaster() {
     });
   }
 
-  // Layer: Live L2 Heat Walls (Bids/Asks from PAXGUSDT)
+  // Layer: Live L2 Heat Walls
   if (state.layers.heat) {
     const { bids, asks } = state.latestDepth;
     const allQ = [...bids, ...asks].map(([, q]) => q);
@@ -163,7 +205,7 @@ function drawMaster() {
 
   // Candlesticks
   const stepX = plotW / bars.length;
-  const candleW = Math.max(3, stepX * 0.62);
+  const candleW = Math.max(2.5, stepX * 0.62);
   bars.forEach((b, i) => {
     const cx = padL + i * stepX + stepX / 2;
     const up = b.c >= b.o;
@@ -180,11 +222,11 @@ function drawMaster() {
     ctx.fillRect(cx - candleW / 2, topY, candleW, Math.max(2, botY - topY));
   });
 
-  // Live Price Horizontal Line & Badge
+  // Live Price Horizontal Line & Right-Axis Badge
   if (state.livePrice && state.livePrice >= minP && state.livePrice <= maxP) {
     const ly = yOf(state.livePrice);
     ctx.strokeStyle = "#fbbf24";
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.moveTo(padL, ly);
     ctx.lineTo(padL + plotW, ly);
@@ -197,8 +239,8 @@ function drawMaster() {
     ctx.fillText(`$${state.livePrice.toFixed(1)}`, padL + plotW + 6, ly + 4);
   }
 
-  // Layer: Live Whale Bubbles on right edge
-  if (state.layers.whales && state.trades.length) {
+  // Layer: Whale Bubbles
+  if (state.layers.whales && state.trades.length && state.panOffset === 0) {
     const whales = state.trades.filter((t) => t.usd >= state.whaleUsd).slice(-25);
     whales.forEach((tr, idx) => {
       if (tr.p < minP || tr.p > maxP) return;
@@ -218,11 +260,15 @@ function drawMaster() {
   // Layer: CVD Sub-Pane
   if (state.layers.cvd) {
     const subTop = padT + mainH + 14;
-    const subH = cvdH - 10;
+    const subH = cvdH;
     ctx.strokeStyle = "rgba(30, 45, 74, 0.9)";
     ctx.strokeRect(padL, subTop, plotW, subH);
 
-    const cvdSeries = bars.map((b) => b.cum_delta);
+    let run = 0;
+    const cvdSeries = bars.map((b) => {
+      run += b.delta || 0;
+      return run;
+    });
     const minD = Math.min(...cvdSeries);
     const maxD = Math.max(...cvdSeries);
     const spanD = Math.max(maxD - minD, 1);
@@ -241,7 +287,16 @@ function drawMaster() {
     const lastCvd = cvdSeries[cvdSeries.length - 1];
     ctx.fillStyle = "#22d3ee";
     ctx.font = "bold 11px JetBrains Mono";
-    ctx.fillText(`CVD (COMEX 5m): ${lastCvd >= 0 ? "+" : ""}${lastCvd.toFixed(0)}`, padL + 8, subTop + 16);
+    ctx.fillText(`CVD (${state.tf.toUpperCase()}): ${lastCvd >= 0 ? "+" : ""}${lastCvd.toFixed(1)}`, padL + 8, subTop + 16);
+  }
+
+  // Time Axis (bottom)
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "10px JetBrains Mono";
+  const labelStep = Math.max(1, Math.floor(bars.length / 7));
+  for (let i = 0; i < bars.length; i += labelStep) {
+    const cx = padL + i * stepX + stepX / 2;
+    ctx.fillText(fmtTime(bars[i].t), cx - 14, h - 6);
   }
 
   // Crosshair on hover
@@ -260,22 +315,83 @@ function drawMaster() {
     const barIdx = Math.max(0, Math.min(bars.length - 1, Math.floor((state.mouse.x - padL) / stepX)));
     const b = bars[barIdx];
     document.getElementById("hud-readout").textContent =
-      `Cursor $${hoverPrice.toFixed(2)} | Bar O:${b.o} H:${b.h} L:${b.l} C:${b.c} Δ:${b.delta >= 0 ? "+" : ""}${b.delta}`;
+      `${fmtTime(b.t)} | $${hoverPrice.toFixed(2)} | O:${b.o.toFixed(1)} H:${b.h.toFixed(1)} L:${b.l.toFixed(1)} C:${b.c.toFixed(1)} Δ:${b.delta >= 0 ? "+" : ""}${b.delta.toFixed(1)}`;
   }
 }
 
-function startWebSocket() {
+async function loadKlines(tf) {
+  state.tf = tf;
+  state.panOffset = 0;
+  try {
+    const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${tf}&limit=200`);
+    if (res.ok) {
+      const raw = await res.json();
+      state.bars = raw.map((k) => {
+        const v = parseFloat(k[5]);
+        const buyV = parseFloat(k[9]);
+        const sellV = Math.max(0, v - buyV);
+        return {
+          t: k[0],
+          o: parseFloat(k[1]),
+          h: parseFloat(k[2]),
+          l: parseFloat(k[3]),
+          c: parseFloat(k[4]),
+          v,
+          buy_v: buyV,
+          sell_v: sellV,
+          delta: buyV - sellV,
+        };
+      });
+      state.livePrice = state.bars[state.bars.length - 1].c;
+      drawMaster();
+      return;
+    }
+  } catch {}
+  if (state.snapshot?.bars?.length) {
+    state.bars = state.snapshot.bars;
+    drawMaster();
+  }
+}
+
+function connectWebSocket(tf) {
+  if (state.ws) {
+    try { state.ws.close(); } catch {}
+  }
   const pill = document.getElementById("ws-status");
   try {
-    const ws = new WebSocket("wss://stream.binance.com:9443/stream?streams=paxgusdt@depth20@100ms/paxgusdt@aggTrade");
+    const ws = new WebSocket(`wss://stream.binance.com:9443/stream?streams=paxgusdt@kline_${tf}/paxgusdt@depth20@100ms/paxgusdt@aggTrade`);
+    state.ws = ws;
     ws.onopen = () => {
-      pill.textContent = "WS: PAXGUSDT 100ms LIVE";
+      pill.textContent = `WS: PAXG ${tf.toUpperCase()} LIVE`;
       pill.className = "pill pill-live";
     };
     ws.onmessage = (evt) => {
       if (state.paused) return;
       const msg = JSON.parse(evt.data);
-      if (msg.stream?.includes("depth20")) {
+      if (msg.stream?.includes("@kline_") && state.bars.length) {
+        const k = msg.data.k;
+        const v = parseFloat(k.v);
+        const buyV = parseFloat(k.V);
+        const sellV = Math.max(0, v - buyV);
+        const bar = {
+          t: k.t,
+          o: parseFloat(k.o),
+          h: parseFloat(k.h),
+          l: parseFloat(k.l),
+          c: parseFloat(k.c),
+          v,
+          buy_v: buyV,
+          sell_v: sellV,
+          delta: buyV - sellV,
+        };
+        const last = state.bars[state.bars.length - 1];
+        if (last.t === bar.t) state.bars[state.bars.length - 1] = bar;
+        else {
+          state.bars.push(bar);
+          if (state.bars.length > 250) state.bars.shift();
+        }
+        state.livePrice = bar.c;
+      } else if (msg.stream?.includes("depth20")) {
         const bids = (msg.data.bids || []).slice(0, 18).map(([p, q]) => [parseFloat(p), parseFloat(q)]);
         const asks = (msg.data.asks || []).slice(0, 18).map(([p, q]) => [parseFloat(p), parseFloat(q)]);
         if (bids.length && asks.length) {
@@ -292,9 +408,11 @@ function startWebSocket() {
       drawMaster();
     };
     ws.onclose = () => {
-      pill.textContent = "RECONNECTING...";
-      pill.className = "pill pill-warn";
-      setTimeout(startWebSocket, 3000);
+      if (state.ws === ws) {
+        pill.textContent = "RECONNECTING...";
+        pill.className = "pill pill-warn";
+        setTimeout(() => connectWebSocket(state.tf), 3000);
+      }
     };
   } catch {
     pill.textContent = "SNAPSHOT MODE";
@@ -311,22 +429,54 @@ async function init() {
   if (data.paxg_snapshot?.available) {
     state.latestDepth = { bids: data.paxg_snapshot.bids || [], asks: data.paxg_snapshot.asks || [] };
     state.trades = data.paxg_snapshot.trades || [];
-    if (state.latestDepth.bids.length && state.latestDepth.asks.length) {
-      state.livePrice = (state.latestDepth.bids[0][0] + state.latestDepth.asks[0][0]) / 2;
-    }
   }
-  drawMaster();
-  startWebSocket();
+  await loadKlines(state.tf);
+  connectWebSocket(state.tf);
 }
 
+// Timeframe switcher
+document.querySelectorAll(".tf-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    document.querySelectorAll(".tf-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    const tf = btn.getAttribute("data-tf");
+    await loadKlines(tf);
+    connectWebSocket(tf);
+  });
+});
+
 const cv = document.getElementById("cv-master");
+cv.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const delta = e.deltaY > 0 ? 10 : -10;
+  state.visibleCount = Math.max(20, Math.min(200, state.visibleCount + delta));
+  drawMaster();
+}, { passive: false });
+
+cv.addEventListener("mousedown", (e) => {
+  state.dragging = true;
+  state.dragStartX = e.clientX;
+  state.dragStartPan = state.panOffset;
+});
+window.addEventListener("mouseup", () => { state.dragging = false; });
 cv.addEventListener("mousemove", (e) => {
   const r = cv.getBoundingClientRect();
   state.mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
+  if (state.dragging) {
+    const pxPerBar = Math.max(4, (r.width - 104) / state.visibleCount);
+    const barShift = Math.round((e.clientX - state.dragStartX) / pxPerBar);
+    state.panOffset = Math.max(0, state.dragStartPan + barShift);
+  }
   drawMaster();
 });
 cv.addEventListener("mouseleave", () => {
   state.mouse = null;
+  drawMaster();
+});
+
+document.getElementById("reset-view-btn").addEventListener("click", () => {
+  state.visibleCount = 80;
+  state.panOffset = 0;
   drawMaster();
 });
 
