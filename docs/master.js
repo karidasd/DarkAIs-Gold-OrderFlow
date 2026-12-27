@@ -17,7 +17,7 @@ const state = {
   dragStartPan: 0,
   mouse: null,
   ws: null,
-  layers: { gex: true, vp: true, heat: true, whales: true, cvd: true },
+  layers: { gex: true, vp: true, heat: true, whales: true, cvd: true, playbook: true },
 };
 
 function setLang(lang) {
@@ -46,6 +46,87 @@ function getMappedGexLevels() {
     hvl: gex.hvl_xau * scale,
     put: gex.put_wall_xau * scale,
   };
+}
+
+function renderPlaybook(vpocPrice) {
+  const el = document.getElementById("pb-content");
+  if (!el || !state.layers.playbook || !state.bars.length) return;
+
+  const gex = getMappedGexLevels();
+  const spot = state.livePrice || state.bars[state.bars.length - 1].c;
+  const recent = state.bars.slice(-12);
+  const cvdDelta = recent.reduce((acc, b) => acc + (b.delta || 0), 0);
+  const priceChg = recent[recent.length - 1].c - recent[0].o;
+
+  const whales = state.trades.filter((t) => t.usd >= state.whaleUsd).slice(-20);
+  const buyWhales = whales.filter((t) => t.side === "buy").length;
+  const sellWhales = whales.filter((t) => t.side === "sell").length;
+
+  const isNegGamma = gex ? spot < gex.hvl : false;
+  const nearPut = gex ? Math.abs(spot - gex.put) <= Math.max(8, spot * 0.004) : false;
+  const belowPut = gex ? spot < gex.put : false;
+  const nearCall = gex ? Math.abs(spot - gex.call) <= Math.max(8, spot * 0.004) : false;
+  const absorption = priceChg >= -1.5 && cvdDelta < 0;
+
+  const isEl = state.lang === "el";
+  const tfUp = state.tf.toUpperCase();
+
+  if (!gex) {
+    el.innerHTML = `<div class="pb-card">Waiting for GEX levels...</div>`;
+    return;
+  }
+
+  const regimeBadge = isNegGamma
+    ? `<span class="pb-badge pb-neg">${isEl ? "NEGATIVE GAMMA (Υψηλή Μεταβλητότητα)" : "NEGATIVE GAMMA (High Volatility)"}</span>`
+    : `<span class="pb-badge pb-pos">${isEl ? "POSITIVE GAMMA (Ήρεμο Range)" : "POSITIVE GAMMA (Dampened Range)"}</span>`;
+
+  let locText = "";
+  if (belowPut) {
+    locText = isEl
+      ? `Η τιμή (<strong>$${spot.toFixed(1)}</strong>) έχει σπάσει κάτω από το <strong>Put Support ($${gex.put.toFixed(1)})</strong> — αυξημένος κίνδυνος καθοδικής επιτάχυνσης.`
+      : `Spot (<strong>$${spot.toFixed(1)}</strong>) broke below <strong>Put Support ($${gex.put.toFixed(1)})</strong> — elevated downside acceleration risk.`;
+  } else if (nearPut) {
+    locText = isEl
+      ? `Η τιμή (<strong>$${spot.toFixed(1)}</strong>) βρίσκεται πάνω στο <strong>Put Support ($${gex.put.toFixed(1)})</strong> — θεσμική ζώνη στήριξης. Αν κρατήσει, έχει χώρο προς VPOC (<strong>$${vpocPrice.toFixed(1)}</strong>) και HVL (<strong>$${gex.hvl.toFixed(1)}</strong>).`
+      : `Spot (<strong>$${spot.toFixed(1)}</strong>) sits right on <strong>Put Support ($${gex.put.toFixed(1)})</strong>. If it holds, upside magnet targets are VPOC (<strong>$${vpocPrice.toFixed(1)}</strong>) &amp; HVL (<strong>$${gex.hvl.toFixed(1)}</strong>).`;
+  } else if (nearCall) {
+    locText = isEl
+      ? `Η τιμή (<strong>$${spot.toFixed(1)}</strong>) πλησιάζει το <strong>Call Wall ($${gex.call.toFixed(1)})</strong> — ζώνη αντίστασης/profit-taking των dealers.`
+      : `Spot (<strong>$${spot.toFixed(1)}</strong>) is approaching <strong>Call Wall ($${gex.call.toFixed(1)})</strong> — dealer resistance / mean-reversion zone.`;
+  } else {
+    locText = isEl
+      ? `Η τιμή (<strong>$${spot.toFixed(1)}</strong>) κινείται ανάμεσα σε <strong>Put Support ($${gex.put.toFixed(1)})</strong> και <strong>Call Wall ($${gex.call.toFixed(1)})</strong>, με VPOC στο <strong>$${vpocPrice.toFixed(1)}</strong>.`
+      : `Spot (<strong>$${spot.toFixed(1)}</strong>) is trading between <strong>Put Support ($${gex.put.toFixed(1)})</strong> and <strong>Call Wall ($${gex.call.toFixed(1)})</strong>, with VPOC at <strong>$${vpocPrice.toFixed(1)}</strong>.`;
+  }
+
+  const flowColor = cvdDelta >= 0 ? "var(--emerald)" : "var(--rose)";
+  const flowText = isEl
+    ? `CVD (${tfUp}, 12 κεριά): <strong style="color:${flowColor}">${cvdDelta >= 0 ? "+" : ""}${cvdDelta.toFixed(1)}</strong> • Whales: <strong style="color:var(--emerald)">${buyWhales} Buy</strong> / <strong style="color:var(--rose)">${sellWhales} Sell</strong>.${absorption ? " <em>Πιθανό Absorption (πωλούν, αλλά η τιμή κρατάει).</em>" : ""}`
+    : `CVD (${tfUp}, 12 bars): <strong style="color:${flowColor}">${cvdDelta >= 0 ? "+" : ""}${cvdDelta.toFixed(1)}</strong> • Whales: <strong style="color:var(--emerald)">${buyWhales} Buy</strong> / <strong style="color:var(--rose)">${sellWhales} Sell</strong>.${absorption ? " <em>Potential Absorption (selling absorbed at level).</em>" : ""}`;
+
+  const ruleText = isEl
+    ? (belowPut
+        ? `Μην αγοράζεις πτώση στα τυφλά. Περίμενε ανάκτηση πάνω από <strong>$${gex.put.toFixed(1)}</strong> + θετικό CVD γύρισμα, αλλιώς μείνε εκτός.`
+        : `Χωρίς μαντεψιά: περίμενε αντίδραση σε <strong>$${gex.put.toFixed(1)}</strong> (ή <strong>$${vpocPrice.toFixed(1)}</strong>) με ανοδικό CVD &amp; πράσινα Whale Bubbles. Σφιχτό <strong>1R Stop-Loss</strong> κάτω από το επίπεδο.`)
+    : (belowPut
+        ? `Avoid catching a falling knife. Wait for reclaim above <strong>$${gex.put.toFixed(1)}</strong> + positive CVD flip before considering longs.`
+        : `No guessing: wait for reaction at <strong>$${gex.put.toFixed(1)}</strong> (or <strong>$${vpocPrice.toFixed(1)}</strong>) with rising CVD &amp; green Whale Bubbles. Place tight <strong>1R Stop</strong> beyond the level.`);
+
+  el.innerHTML = `
+    <div class="pb-card">
+      <div class="pb-title" style="color:var(--cyan);">${isEl ? `LIVE ΑΝΑΛΥΣΗ (${tfUp})` : `LIVE STRUCTURE (${tfUp})`}</div>
+      ${regimeBadge}
+      <div>${locText}</div>
+    </div>
+    <div class="pb-card">
+      <div class="pb-title" style="color:var(--gold);">${isEl ? "ΡΟΗ ΕΝΤΟΛΩΝ & ΚΙΝΔΥΝΟΣ" : "ORDER FLOW & RISK"}</div>
+      <div>${flowText}</div>
+    </div>
+    <div class="pb-card">
+      <div class="pb-title" style="color:var(--emerald);">${isEl ? "Ο ΚΑΝΟΝΑΣ (ΧΩΡΙΣ ΜΑΝΤΕΨΙΑ)" : "SYSTEMATIC RULE"}</div>
+      <div>${ruleText}</div>
+    </div>
+  `;
 }
 
 function drawMaster() {
@@ -147,6 +228,7 @@ function drawMaster() {
     ctx.setLineDash([]);
     ctx.fillStyle = "#818cf8";
     ctx.fillText(`VPOC $${pocBin.price.toFixed(1)}`, padL + 8, yPoc - 5);
+    state._lastVpoc = pocBin.price;
   }
 
   // Layer: GEX Levels (mapped to current PAXG/Spot basis)
@@ -317,6 +399,8 @@ function drawMaster() {
     document.getElementById("hud-readout").textContent =
       `${fmtTime(b.t)} | $${hoverPrice.toFixed(2)} | O:${b.o.toFixed(1)} H:${b.h.toFixed(1)} L:${b.l.toFixed(1)} C:${b.c.toFixed(1)} Δ:${b.delta >= 0 ? "+" : ""}${b.delta.toFixed(1)}`;
   }
+
+  renderPlaybook(state._lastVpoc || (state.livePrice || bars[bars.length - 1].c));
 }
 
 async function loadKlines(tf) {
@@ -487,6 +571,12 @@ document.getElementById("reset-view-btn").addEventListener("click", () => {
   });
 });
 
+document.getElementById("tog-playbook").addEventListener("change", (e) => {
+  state.layers.playbook = e.target.checked;
+  document.getElementById("playbook-drawer").classList.toggle("hidden", !e.target.checked);
+  drawMaster();
+});
+
 document.getElementById("pause-btn").addEventListener("click", () => {
   state.paused = !state.paused;
   document.getElementById("pause-btn").textContent = state.paused ? "Resume" : "Pause";
@@ -499,6 +589,7 @@ document.getElementById("whale-threshold").addEventListener("change", (e) => {
 
 document.getElementById("lang-btn").addEventListener("click", () => {
   setLang(state.lang === "en" ? "el" : "en");
+  drawMaster();
 });
 
 window.addEventListener("resize", drawMaster);
