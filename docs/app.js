@@ -507,10 +507,12 @@ document.getElementById("share-btn").addEventListener("click", async () => {
   if (navigator.share) {
     try { await navigator.share({ title: "DarkAIs-Gold-OrderFlow", url }); return; } catch {}
   }
-  await navigator.clipboard.writeText(url);
-  const btn = document.getElementById("share-btn");
-  btn.textContent = "Copied!";
-  setTimeout(() => { btn.textContent = "Share"; }, 1800);
+  try {
+    await navigator.clipboard.writeText(url);
+    const btn = document.getElementById("share-btn");
+    btn.textContent = "Copied!";
+    setTimeout(() => { btn.textContent = "Share"; }, 1800);
+  } catch {}
 });
 
 window.addEventListener("resize", renderAll);

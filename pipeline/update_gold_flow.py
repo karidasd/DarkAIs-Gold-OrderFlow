@@ -115,12 +115,13 @@ def compute_comex_gold_profile() -> tuple[float, list[dict[str, Any]], dict[str,
     if df.empty:
         raise RuntimeError("Failed to fetch GC=F 5m bars from yfinance")
 
+    df_recent = df.tail(140)
     bars = []
     cum_delta = 0.0
-    low_all = float(df["Low"].min())
-    high_all = float(df["High"].max())
+    low_all = float(df_recent["Low"].min())
+    high_all = float(df_recent["High"].max())
 
-    for ts, row in df.tail(140).iterrows():
+    for ts, row in df_recent.iterrows():
         o = float(row["Open"])
         h = float(row["High"])
         l = float(row["Low"])

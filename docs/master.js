@@ -281,35 +281,34 @@ function drawMaster() {
     ctx.fillText(p.toFixed(1), padL + plotW + 8, y + 4);
   }
 
+  // Compute dynamic VPOC over visible bars (used by both VP overlay & Live Playbook)
+  const vpBinsCount = 28;
+  const vpStep = spanP / vpBinsCount;
+  const vpBins = Array.from({ length: vpBinsCount }, (_, i) => ({
+    price: minP + (i + 0.5) * vpStep,
+    tot: 0,
+  }));
+  bars.forEach((b) => {
+    const idx = Math.max(0, Math.min(vpBinsCount - 1, Math.floor((b.c - minP) / vpStep)));
+    vpBins[idx].tot += b.v || 1;
+  });
+  const vpMaxV = Math.max(...vpBins.map((x) => x.tot), 1);
+  const vpPocBin = vpBins.reduce((a, b) => (b.tot > a.tot ? b : a), vpBins[0]);
+  state._lastVpoc = vpPocBin.price;
+
   // Layer: Volume Profile (computed dynamically over visible bars)
   if (state.layers.vp) {
-    const nBins = 28;
-    const bStep = spanP / nBins;
-    const bins = Array.from({ length: nBins }, (_, i) => ({
-      price: minP + (i + 0.5) * bStep,
-      buy: 0,
-      sell: 0,
-      tot: 0,
-    }));
-    bars.forEach((b) => {
-      const idx = Math.max(0, Math.min(nBins - 1, Math.floor((b.c - minP) / bStep)));
-      bins[idx].buy += b.buy_v || b.v * 0.5;
-      bins[idx].sell += b.sell_v || b.v * 0.5;
-      bins[idx].tot += b.v || 1;
-    });
-    const maxV = Math.max(...bins.map((x) => x.tot), 1);
-    const pocBin = bins.reduce((a, b) => (b.tot > a.tot ? b : a), bins[0]);
     const vpMaxW = Math.min(130, plotW * 0.16);
-    const rowH = Math.max(3, mainH / nBins);
+    const rowH = Math.max(3, mainH / vpBinsCount);
 
-    bins.forEach((b) => {
+    vpBins.forEach((b) => {
       const by = yOf(b.price) - rowH / 2;
-      const bw = (b.tot / maxV) * vpMaxW;
-      ctx.fillStyle = b === pocBin ? "rgba(251, 191, 36, 0.35)" : "rgba(129, 140, 248, 0.24)";
+      const bw = (b.tot / vpMaxV) * vpMaxW;
+      ctx.fillStyle = b === vpPocBin ? "rgba(251, 191, 36, 0.35)" : "rgba(129, 140, 248, 0.24)";
       ctx.fillRect(padL + plotW - bw, by, bw, Math.max(2, rowH - 1));
     });
 
-    const yPoc = yOf(pocBin.price);
+    const yPoc = yOf(vpPocBin.price);
     ctx.strokeStyle = "#818cf8";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([6, 4]);
@@ -319,8 +318,7 @@ function drawMaster() {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = "#818cf8";
-    ctx.fillText(`VPOC $${pocBin.price.toFixed(1)}`, padL + 8, yPoc - 5);
-    state._lastVpoc = pocBin.price;
+    ctx.fillText(`VPOC $${vpPocBin.price.toFixed(1)}`, padL + 8, yPoc - 5);
   }
 
   // Layer: GEX Levels (mapped to current PAXG/Spot basis)
@@ -575,6 +573,7 @@ function connectWebSocket(tf) {
         if (last.t === bar.t) state.bars[state.bars.length - 1] = bar;
         else {
           state.bars.push(bar);
+          if (state.panOffset > 0) state.panOffset += 1;
           if (state.bars.length > 250) state.bars.shift();
         }
         state.livePrice = bar.c;
