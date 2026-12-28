@@ -12,9 +12,13 @@ const state = {
   trades: [],
   visibleCount: 80,
   panOffset: 0,        // 0 = pinned to latest bar
+  yScale: 1.0,         // TradingView-style Y-axis stretch on right price scale
   dragging: false,
+  scalingY: false,
   dragStartX: 0,
+  dragStartY: 0,
   dragStartPan: 0,
+  dragStartYScale: 1.0,
   mouse: null,
   ws: null,
   layers: { gex: true, vp: true, heat: true, whales: true, cvd: true, playbook: true },
@@ -30,7 +34,13 @@ function setLang(lang) {
 
 function fmtTime(ms) {
   const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mi = String(d.getMinutes()).padStart(2, "0");
+  if (state.tf === "1d") return `${dd}/${mm}`;
+  if (state.tf === "4h") return `${dd}/${mm} ${hh}:00`;
+  return `${hh}:${mi}`;
 }
 
 function getMappedGexLevels() {
@@ -260,9 +270,11 @@ function drawMaster() {
     minP = Math.min(minP, state.livePrice);
     maxP = Math.max(maxP, state.livePrice);
   }
-  const margin = Math.max((maxP - minP) * 0.1, 1.5);
-  minP -= margin;
-  maxP += margin;
+  const baseSpan = Math.max(maxP - minP, 1.0);
+  const midP = (minP + maxP) / 2;
+  const halfSpan = (baseSpan * 0.6 * state.yScale);
+  minP = midP - halfSpan;
+  maxP = midP + halfSpan;
   const spanP = Math.max(maxP - minP, 1.0);
   const yOf = (p) => padT + mainH - ((p - minP) / spanP) * mainH;
 
@@ -495,6 +507,13 @@ function drawMaster() {
     ctx.setLineDash([]);
 
     const hoverPrice = maxP - ((state.mouse.y - padT) / mainH) * spanP;
+    // TradingView-style right-axis cursor price pill
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(padL + plotW + 2, state.mouse.y - 9, 80, 18);
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 10px JetBrains Mono";
+    ctx.fillText(`$${hoverPrice.toFixed(1)}`, padL + plotW + 6, state.mouse.y + 4);
+
     const barIdx = Math.max(0, Math.min(bars.length - 1, Math.floor((state.mouse.x - padL) / stepX)));
     const b = bars[barIdx];
     document.getElementById("hud-readout").textContent =
@@ -507,8 +526,9 @@ function drawMaster() {
 async function loadKlines(tf) {
   state.tf = tf;
   state.panOffset = 0;
+  state.yScale = 1.0;
   try {
-    const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${tf}&limit=200`);
+    const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=${tf}&limit=300`);
     if (res.ok) {
       const raw = await res.json();
       state.bars = raw.map((k) => {
@@ -632,24 +652,52 @@ document.querySelectorAll(".tf-btn").forEach((btn) => {
 });
 
 const cv = document.getElementById("cv-master");
+function applyZoom(factor) {
+  const next = Math.round(state.visibleCount * factor);
+  state.visibleCount = Math.max(12, Math.min(Math.max(120, state.bars.length), next === state.visibleCount ? (factor < 1 ? next - 2 : next + 2) : next));
+  drawMaster();
+}
+
 cv.addEventListener("wheel", (e) => {
   e.preventDefault();
-  const delta = e.deltaY > 0 ? 10 : -10;
-  state.visibleCount = Math.max(20, Math.min(200, state.visibleCount + delta));
-  drawMaster();
+  applyZoom(e.deltaY > 0 ? 1.14 : 0.86);
 }, { passive: false });
 
 cv.addEventListener("mousedown", (e) => {
-  state.dragging = true;
-  state.dragStartX = e.clientX;
-  state.dragStartPan = state.panOffset;
+  const r = cv.getBoundingClientRect();
+  const relX = e.clientX - r.left;
+  if (relX > r.width - 88) {
+    state.scalingY = true;
+    state.dragStartY = e.clientY;
+    state.dragStartYScale = state.yScale;
+  } else {
+    state.dragging = true;
+    state.dragStartX = e.clientX;
+    state.dragStartPan = state.panOffset;
+  }
 });
-window.addEventListener("mouseup", () => { state.dragging = false; });
+
+cv.addEventListener("dblclick", (e) => {
+  const r = cv.getBoundingClientRect();
+  if (e.clientX - r.left > r.width - 88) {
+    state.yScale = 1.0;
+    drawMaster();
+  }
+});
+
+window.addEventListener("mouseup", () => {
+  state.dragging = false;
+  state.scalingY = false;
+});
+
 cv.addEventListener("mousemove", (e) => {
   const r = cv.getBoundingClientRect();
   state.mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
-  if (state.dragging) {
-    const pxPerBar = Math.max(4, (r.width - 104) / state.visibleCount);
+  if (state.scalingY) {
+    const dy = e.clientY - state.dragStartY;
+    state.yScale = Math.max(0.45, Math.min(3.0, state.dragStartYScale * Math.exp(dy * 0.006)));
+  } else if (state.dragging) {
+    const pxPerBar = Math.max(3, (r.width - 104) / state.visibleCount);
     const barShift = Math.round((e.clientX - state.dragStartX) / pxPerBar);
     state.panOffset = Math.max(0, state.dragStartPan + barShift);
   }
@@ -660,9 +708,12 @@ cv.addEventListener("mouseleave", () => {
   drawMaster();
 });
 
+document.getElementById("zoom-in-btn").addEventListener("click", () => applyZoom(0.78));
+document.getElementById("zoom-out-btn").addEventListener("click", () => applyZoom(1.25));
 document.getElementById("reset-view-btn").addEventListener("click", () => {
   state.visibleCount = 80;
   state.panOffset = 0;
+  state.yScale = 1.0;
   drawMaster();
 });
 
